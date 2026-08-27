@@ -3,13 +3,13 @@
 The failing run has been classified as deterministic.
 
 Repository:
-{props.repo}
+{{REPO}}
 
 Run:
-{props.run}
+{{RUN}}
 
 Inspection summary:
-{props.summary}
+{{SUMMARY}}
 
 Fix the active blocker with minimal, high-confidence changes.
 
@@ -19,6 +19,3 @@ Rules:
 - avoid broad refactors
 - avoid timeout inflation unless the evidence directly justifies it
 - validate locally when practical before requesting a rerun
-
-REQUIRED OUTPUT:
-{props.schema}

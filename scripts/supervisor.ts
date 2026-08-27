@@ -1,15 +1,12 @@
 const SESSION =
   process.env.SMITHERS_SUPERVISOR_SESSION ?? "smithers-supervisor";
-const INTERVAL = process.env.SMITHERS_SUPERVISOR_INTERVAL ?? "10s";
-const STALE_THRESHOLD =
-  process.env.SMITHERS_SUPERVISOR_STALE_THRESHOLD ?? "30s";
+const INTERVAL_MS = process.env.SMITHERS_SUPERVISOR_INTERVAL_MS ?? "10000";
+const STALE_MS = process.env.SMITHERS_SUPERVISOR_STALE_MS ?? "30000";
+// The legacy script hard-coded one machine's checkout path.
+const WORKSPACE = process.env.SMITHERS_SUPERVISOR_WORKSPACE ?? process.cwd();
 
-const ACTIVE_STATUSES = new Set([
-  "running",
-  "waiting-timer",
-  "waiting-event",
-  "waiting-approval",
-]);
+// The flows run vocabulary: a parked run is `suspended`, whatever it waits on.
+const ACTIVE_STATUSES = new Set(["pending", "running", "suspended"]);
 
 type RunList = {
   runs?: Array<{
@@ -22,7 +19,7 @@ type RunList = {
 
 async function sh(cmd: string[]) {
   const proc = Bun.spawn(cmd, {
-    cwd: "/Users/work/code/smithers-workflows",
+    cwd: WORKSPACE,
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -48,12 +45,9 @@ async function hasSession() {
 }
 
 async function getRuns(): Promise<RunList> {
-  const result = await sh([
-    "./node_modules/.bin/smithers",
-    "ps",
-    "--format",
-    "json",
-  ]);
+  // `smithers ps` is gone with the CLI; the runs are rows, and `supervise.ts`
+  // reads them directly.
+  const result = await sh(["bun", "run", "scripts/ps.ts"]);
   if (result.code !== 0) {
     throw new Error(
       result.stderr || result.stdout || "failed to list Smithers runs",
@@ -75,7 +69,7 @@ async function start() {
     "-d",
     "-s",
     SESSION,
-    `cd /Users/work/code/smithers-workflows && ./node_modules/.bin/smithers supervise --interval ${INTERVAL} --stale-threshold ${STALE_THRESHOLD}`,
+    `cd ${WORKSPACE} && SMITHERS_SUPERVISOR_INTERVAL_MS=${INTERVAL_MS} SMITHERS_SUPERVISOR_STALE_MS=${STALE_MS} bun run scripts/supervise.ts`,
   ];
   const result = await sh(cmd);
   if (result.code !== 0) {

@@ -1,6 +1,6 @@
 # Review
 
-Reviewer: {props.reviewer}
+Reviewer: {{REVIEWER}}
 
 Review the current repository changes with a strict production bar.
 
@@ -17,7 +17,4 @@ The best line of code is the one not written.
 Approve only if the implementation is both correct and already close to the leanest reasonable shape.
 
 REQUEST:
-{props.prompt}
-
-REQUIRED OUTPUT:
-{props.schema}
+{{PROMPT}}

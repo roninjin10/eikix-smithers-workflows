@@ -2,8 +2,8 @@
 
 Inspect the GitHub Actions run identified by:
 
-- run: {props.run}
-- repository: {props.repo}
+- run: {{RUN}}
+- repository: {{REPO}}
 
 Use `gh` to determine:
 
@@ -15,6 +15,3 @@ Use `gh` to determine:
 Classify `infra` only for setup or environment failures such as runner package locks, network fetch failures, auth issues outside branch code, or obvious transient GitHub/runtime issues.
 
 Classify `deterministic` only when the branch code or workflow logic is the active blocker.
-
-REQUIRED OUTPUT:
-{props.schema}

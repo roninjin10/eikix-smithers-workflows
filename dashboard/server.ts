@@ -1,6 +1,8 @@
-import { Database } from "bun:sqlite";
 import { mkdir, readFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { join } from "node:path";
+
+import { graphOf, isFlowName } from "../flows/registry.ts";
+import { inspectRun, listRuns, whyRun, type RunRow } from "./flows-db.ts";
 
 const root = import.meta.dir;
 const indexPath = join(root, "index.html");
@@ -9,221 +11,55 @@ const buildDir = join(root, ".build");
 const clientPath = join(buildDir, "client.js");
 const stylesPath = join(root, "styles.css");
 const workspaceRoot = process.cwd();
-const databasePath = join(workspaceRoot, "smithers.db");
-const smithersBin = join(workspaceRoot, "node_modules", ".bin", "smithers");
-
-// --- Database ---
-
-function openDatabase() {
-  return new Database(databasePath, { readonly: true });
-}
-
-type RunRow = {
-  run_id: string;
-  workflow_name: string;
-  workflow_path: string | null;
-  status: string;
-  vcs_root: string | null;
-  created_at_ms: number;
-  started_at_ms: number | null;
-  finished_at_ms: number | null;
-  input_payload: string | null;
-};
-
-type TokenEventRow = {
-  node_id: string;
-  iteration: number;
-  input_tokens: number;
-  output_tokens: number;
-  cache_read_tokens: number;
-};
-
-type AgentModelRow = {
-  node_id: string;
-  iteration: number;
-  attempt: number;
-  agent_model: string | null;
-};
-
-const STALE_HEARTBEAT_THRESHOLD_MS = 5 * 60 * 1000; // 5 minutes
-const STALE_TIMER_THRESHOLD_MS = 4 * 60 * 60 * 1000; // 4 hours
+const databasePath = process.env.FLOWS_DB ?? join(workspaceRoot, "flows.db");
 
 function queryAllRuns(): RunRow[] {
-  const db = openDatabase();
-  try {
-    const nowMs = Date.now();
-    // Exclude orphaned runs:
-    // 1. "running" with stale heartbeat — continued-as-new predecessors
-    // 2. "waiting-timer" with no node updates in 4h — stuck/abandoned
-    // 3. "running" with 0 nodes after 2+ min alive — empty ghost runs
-    return db
-      .query(
-        `SELECT r.run_id, r.workflow_name, r.workflow_path, r.status,
-                r.vcs_root, r.created_at_ms, r.started_at_ms,
-                r.finished_at_ms, i.payload AS input_payload
-         FROM _smithers_runs r
-         LEFT JOIN input i ON i.run_id = r.run_id
-         WHERE NOT (
-           r.status = 'running'
-           AND r.heartbeat_at_ms IS NOT NULL
-           AND r.heartbeat_at_ms < ?1
-         )
-         AND NOT (
-           r.status = 'waiting-timer'
-           AND (SELECT MAX(n.updated_at_ms) FROM _smithers_nodes n
-                WHERE n.run_id = r.run_id) < ?2
-         )
-         AND NOT (
-           r.created_at_ms < ?3
-           AND (SELECT COUNT(*) FROM _smithers_nodes n
-                WHERE n.run_id = r.run_id) = 0
-         )
-         ORDER BY r.created_at_ms DESC`,
-      )
-      .all(
-        nowMs - STALE_HEARTBEAT_THRESHOLD_MS,
-        nowMs - STALE_TIMER_THRESHOLD_MS,
-        nowMs - 2 * 60 * 1000, // 2 minutes grace for new runs
-      ) as RunRow[];
-  } finally {
-    db.close();
-  }
-}
-
-function queryTokenUsage(runId: string): TokenEventRow[] {
-  const db = openDatabase();
-  try {
-    return db
-      .query(
-        `SELECT
-           json_extract(payload_json, '$.nodeId') as node_id,
-           json_extract(payload_json, '$.iteration') as iteration,
-           SUM(json_extract(payload_json, '$.inputTokens')) as input_tokens,
-           SUM(json_extract(payload_json, '$.outputTokens')) as output_tokens,
-           SUM(json_extract(payload_json, '$.cacheReadTokens')) as cache_read_tokens
-         FROM _smithers_events
-         WHERE type = 'TokenUsageReported' AND run_id = ?
-         GROUP BY node_id, iteration`,
-      )
-      .all(runId) as TokenEventRow[];
-  } finally {
-    db.close();
-  }
-}
-
-function queryAgentModels(runId: string): AgentModelRow[] {
-  const db = openDatabase();
-  try {
-    return db
-      .query(
-        `SELECT node_id, iteration, attempt,
-                json_extract(meta_json, '$.agentModel') as agent_model
-         FROM _smithers_attempts
-         WHERE run_id = ? AND meta_json IS NOT NULL`,
-      )
-      .all(runId) as AgentModelRow[];
-  } finally {
-    db.close();
-  }
+  return listRuns(databasePath, Date.now());
 }
 
 function groupRunsByRepo(rows: RunRow[], nowMs: number) {
+  // The legacy schema recorded a `vcs_root` per run; flows does not, so runs
+  // group by the repository their own input names, and by the flow otherwise.
   const repoMap = new Map<
     string,
     { name: string; path: string; runs: unknown[] }
   >();
 
   for (const row of rows) {
-    const repoPath = row.vcs_root ?? "unknown";
-    const repoName = basename(repoPath);
+    const input = row.input ?? undefined;
+    const repoPath =
+      typeof input?.repo === "string" ? input.repo : (row.flow_name ?? "unknown");
 
     if (!repoMap.has(repoPath)) {
-      repoMap.set(repoPath, { name: repoName, path: repoPath, runs: [] });
-    }
-
-    // Parse input payload to extract useful context (e.g. target repo, PR)
-    let inputContext: Record<string, string> | undefined;
-    if (row.input_payload) {
-      try {
-        inputContext = JSON.parse(row.input_payload);
-      } catch {
-        // Ignore invalid JSON
-      }
+      repoMap.set(repoPath, { name: repoPath, path: repoPath, runs: [] });
     }
 
     repoMap.get(repoPath)!.runs.push({
       id: row.run_id,
-      workflow: row.workflow_name,
-      workflowPath: row.workflow_path,
+      workflow: row.flow_name ?? row.run_id,
+      // No `workflow_path` column exists: a flow is a value, not a file the
+      // engine records.
+      workflowPath: null,
       status: row.status,
       startedAtMs: row.started_at_ms,
       elapsedMs: row.started_at_ms
         ? (row.finished_at_ms ?? nowMs) - row.started_at_ms
         : null,
       finishedAtMs: row.finished_at_ms,
-      input: inputContext,
+      input: input as Record<string, string> | undefined,
     });
   }
 
   return Array.from(repoMap.values());
 }
 
-function buildTokenMap(rows: TokenEventRow[]) {
-  const map: Record<
-    string,
-    { input: number; output: number; cacheRead: number; total: number }
-  > = {};
-  for (const row of rows) {
-    const key = `${row.node_id}:${row.iteration}`;
-    map[key] = {
-      input: row.input_tokens ?? 0,
-      output: row.output_tokens ?? 0,
-      cacheRead: row.cache_read_tokens ?? 0,
-      total:
-        (row.input_tokens ?? 0) +
-        (row.output_tokens ?? 0) +
-        (row.cache_read_tokens ?? 0),
-    };
-  }
-  return map;
-}
-
-function buildAgentMap(rows: AgentModelRow[]) {
-  const map: Record<string, string> = {};
-  for (const row of rows) {
-    if (row.agent_model) {
-      map[`${row.node_id}:${row.iteration}:${row.attempt}`] = row.agent_model;
-    }
-  }
-  return map;
-}
-
-// --- Smithers CLI ---
+// --- Run inspection ---
+//
+// The legacy dashboard shelled out to `smithers inspect`, `smithers why`, and
+// `smithers graph`. There is no CLI here: a run's state is rows, and a flow's
+// graph is `Graph.build`.
 
 type Json = Record<string, unknown>;
-
-async function runSmithers(args: string[]) {
-  const proc = Bun.spawn({
-    cmd: [smithersBin, ...args, "--format", "json"],
-    cwd: workspaceRoot,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-
-  const [stdout, stderr, exitCode] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-    proc.exited,
-  ]);
-
-  if (exitCode !== 0) {
-    throw new Error(
-      stderr.trim() || stdout.trim() || `smithers exited with ${exitCode}`,
-    );
-  }
-
-  return JSON.parse(stdout) as Json;
-}
 
 function shouldRetry(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
@@ -251,15 +87,17 @@ async function withRetry<T>(fn: () => Promise<T>, attempts = 4) {
 const graphCache = new Map<string, { data: Json; cachedAtMs: number }>();
 const GRAPH_CACHE_TTL_MS = 60_000;
 
-async function getWorkflowGraph(workflowPath: string) {
-  const cached = graphCache.get(workflowPath);
+function getWorkflowGraph(flowName: string) {
+  const cached = graphCache.get(flowName);
   const now = Date.now();
   if (cached && now - cached.cachedAtMs < GRAPH_CACHE_TTL_MS) {
     return cached.data;
   }
-
-  const data = await runSmithers(["graph", workflowPath]);
-  graphCache.set(workflowPath, { data, cachedAtMs: now });
+  if (!isFlowName(flowName)) {
+    throw new Error(`unknown flow: ${flowName}`);
+  }
+  const data = graphOf(flowName) as unknown as Json;
+  graphCache.set(flowName, { data, cachedAtMs: now });
   return data;
 }
 
@@ -402,18 +240,19 @@ const server = Bun.serve({
     if (runMatch) {
       const runId = decodeURIComponent(runMatch[1]);
       try {
-        const [inspect, why, tokenRows, agentRows] = await Promise.all([
-          withRetry(() => runSmithers(["inspect", runId])),
-          withRetry(() => runSmithers(["why", runId])),
-          Promise.resolve(queryTokenUsage(runId)),
-          Promise.resolve(queryAgentModels(runId)),
+        const [inspect, why] = await Promise.all([
+          withRetry(async () => inspectRun(databasePath, runId, Date.now())),
+          withRetry(async () => whyRun(databasePath, runId)),
         ]);
 
         return jsonResponse({
           inspect,
           why,
-          tokensByNode: buildTokenMap(tokenRows),
-          agentByNode: buildAgentMap(agentRows),
+          // The engine records attempt lifecycle, not provider accounting:
+          // there are no TokenUsageReported events and no `agentModel` on an
+          // attempt's meta, so these stay empty rather than being invented.
+          tokensByNode: {},
+          agentByNode: {},
           now: new Date().toISOString(),
         });
       } catch (error) {
@@ -424,9 +263,9 @@ const server = Bun.serve({
     // API: workflow graph topology
     const graphMatch = url.pathname.match(/^\/api\/graph\/(.+)$/);
     if (graphMatch) {
-      const workflowPath = decodeURIComponent(graphMatch[1]);
+      const flowName = decodeURIComponent(graphMatch[1]);
       try {
-        const graph = await getWorkflowGraph(workflowPath);
+        const graph = getWorkflowGraph(flowName);
         return jsonResponse(graph);
       } catch (error) {
         return errorResponse(error);
@@ -437,4 +276,4 @@ const server = Bun.serve({
   },
 });
 
-console.log(`Smithers dashboard listening on http://127.0.0.1:${server.port}`);
+console.log(`Smithers Flows dashboard listening on http://127.0.0.1:${server.port}`);

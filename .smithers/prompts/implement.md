@@ -3,7 +3,4 @@
 Carry out the following request in the current repository.
 
 REQUEST:
-{props.prompt}
-
-REQUIRED OUTPUT:
-{props.schema}
+{{PROMPT}}

@@ -1,6 +1,6 @@
 # smithers-workflows
 
-Private Smithers workflow library for repeatable coding and GitHub operations.
+Private [Smithers Flows](https://github.com/smithersai/flows) library for repeatable coding and GitHub operations.
 
 ## Workflows
 
@@ -15,7 +15,7 @@ Private Smithers workflow library for repeatable coding and GitHub operations.
   - rerun infra flakes or patch deterministic failures
 - `ci-watch-babysit`
   - watch a GitHub Actions run over time
-  - wait durably with backoff between inspections
+  - wait durably with backoff between inspections (a `Sleep` step, whose deadline survives a restart)
   - rerun infra flakes or patch deterministic failures until the run turns green or blocked
 - `pr-babysit`
   - inspect a pull request
@@ -24,16 +24,41 @@ Private Smithers workflow library for repeatable coding and GitHub operations.
 
 ## Structure
 
-- `.smithers/workflows/` runnable workflows
-- `.smithers/components/` reusable building blocks
+- `flows/` the flows, their schemas, seats, and the pure loop arithmetic
+- `flows/registry.ts` the flows by name, and their plans
+- `flows/runtime.ts` the durable host: registrations, engine, agent host
 - `.smithers/prompts/` prompt templates
 
 ## Run
 
 ```bash
-bun install
-bun run workflow:list
-bunx smithers-orchestrator up .smithers/workflows/implement-review-fix.tsx
+npm install
+```
+
+The `@smthrs/*` engine packages are not published to npm yet, so `package.json`
+resolves them from a local Smithers Flows checkout. Point those `file:` paths at
+your own clone of https://github.com/smithersai/flows if it lives elsewhere.
+
+A flow is a value, so a run starts explicitly rather than through a CLI:
+
+```ts
+import { ImplementReviewFix } from "./flows/implement-review-fix.ts"
+import { durableLayer } from "./flows/runtime.ts"
+
+await Effect.runPromise(
+  ImplementReviewFix.execute({ prompt: "…" }, { executionId: "irf-1" }).pipe(
+    Effect.provide(durableLayer("flows.db")),
+    Effect.provide(seats),   // your SeatResolver: the credentialed half
+    Effect.scoped,
+  ),
+)
+```
+
+## Tests
+
+```bash
+npm test        # vitest, no network: every flow with its seats scripted
+npm run typecheck
 ```
 
 ## Dashboard
@@ -50,7 +75,10 @@ Then open:
 http://127.0.0.1:4311
 ```
 
-It renders local Smithers runs in progress, current node state, loop iteration, and timer waits by querying the local Smithers CLI.
+It renders local runs in progress, step state, attempts, and parked reasons by
+querying the engine's own tables (`flows_runs`, `flows_attempts`,
+`flows_journal_events`) — there is no CLI to shell out to. Token totals are not
+shown: the engine records attempt lifecycle, not provider accounting.
 
 ## Hooks
 

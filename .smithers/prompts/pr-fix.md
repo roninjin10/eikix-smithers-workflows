@@ -1,13 +1,13 @@
 # Fix Pull Request
 
 Repository:
-{props.repo}
+{{REPO}}
 
 PR:
-{props.pr}
+{{PR}}
 
 Inspection summary:
-{props.summary}
+{{SUMMARY}}
 
 Address only the actionable deterministic issues.
 
@@ -17,6 +17,3 @@ Rules:
 - do not widen scope
 - prefer the minimal fix that resolves the active blocker
 - preserve review context and avoid introducing new findings
-
-REQUIRED OUTPUT:
-{props.schema}

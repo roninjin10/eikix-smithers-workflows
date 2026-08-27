@@ -2,8 +2,8 @@
 
 Inspect the pull request:
 
-- PR: {props.pr}
-- repository: {props.repo}
+- PR: {{PR}}
+- repository: {{REPO}}
 
 Use `gh` to gather:
 
@@ -11,6 +11,3 @@ Use `gh` to gather:
 - check status
 - requested changes or actionable review comments
 - whether the next action is `clean`, `needs-fix`, `needs-human`, or `waiting`
-
-REQUIRED OUTPUT:
-{props.schema}

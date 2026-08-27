@@ -1,15 +1,12 @@
 # Rerun GitHub Actions Run
 
 Repository:
-{props.repo}
+{{REPO}}
 
 Run:
-{props.run}
+{{RUN}}
 
 Reason:
-{props.reason}
+{{REASON}}
 
 Use `gh` to rerun the relevant run or failed jobs once.
-
-REQUIRED OUTPUT:
-{props.schema}

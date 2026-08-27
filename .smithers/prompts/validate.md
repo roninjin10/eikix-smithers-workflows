@@ -3,7 +3,4 @@
 Validate the current repository state for the following request.
 
 REQUEST:
-{props.prompt}
-
-REQUIRED OUTPUT:
-{props.schema}
+{{PROMPT}}

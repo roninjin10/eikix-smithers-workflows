@@ -10,15 +10,25 @@
     "supervisor:status": "bun run scripts/supervisor.ts status",
     "supervisor:stop-if-idle": "bun run scripts/supervisor.ts stop-if-idle",
     "typecheck": "tsc --noEmit",
-    "workflow:list": "smithers workflow list",
-    "workflow:run": "smithers workflow run",
-    "workflow:implement": "smithers workflow implement"
+    "test": "vitest run",
+    "supervise": "bun run scripts/supervise.ts"
   },
   "dependencies": {
+    "@smthrs/agent": "file:/Users/williamcory/flows/flows/packages/agent",
+    "@smthrs/engine": "file:/Users/williamcory/flows/flows/packages/engine",
+    "@smthrs/engine-store": "file:/Users/williamcory/flows/flows/packages/engine-store",
+    "@smthrs/flow": "file:/Users/williamcory/flows/flows/packages/flow",
+    "@smthrs/flows": "file:/Users/williamcory/flows/flows/packages/flows",
+    "@smthrs/journal": "file:/Users/williamcory/flows/flows/packages/journal",
+    "@smthrs/kernel": "file:/Users/williamcory/flows/flows/packages/kernel",
+    "@smthrs/model": "file:/Users/williamcory/flows/flows/packages/model",
+    "@smthrs/plan": "file:/Users/williamcory/flows/flows/packages/plan",
+    "@smthrs/platform-node": "file:/Users/williamcory/flows/flows/packages/platform-node",
+    "@smthrs/registry": "file:/Users/williamcory/flows/flows/packages/registry",
+    "@smthrs/run-store": "file:/Users/williamcory/flows/flows/packages/run-store",
+    "effect": "file:/Users/williamcory/flows/flows/packages/flow/node_modules/effect",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0",
-    "smithers-orchestrator": "latest",
-    "zod": "^4.3.6"
+    "react-dom": "^19.2.0"
   },
   "devDependencies": {
     "@j178/prek": "^0.3.9",
@@ -30,6 +40,8 @@
     "@types/ws": "^8.18.1",
     "oxlint": "^1.60.0",
     "prettier": "^3.8.2",
-    "typescript": "~5.9.3"
+    "typescript": "~5.9.3",
+    "@effect/platform-node": "file:/Users/williamcory/flows/flows/packages/flow/node_modules/@effect/platform-node",
+    "vitest": "file:/Users/williamcory/flows/flows/packages/flow/node_modules/vitest"
   }
 }
